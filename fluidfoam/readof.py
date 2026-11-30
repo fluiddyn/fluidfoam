@@ -1201,7 +1201,6 @@ class OpenFoamFile(object):
         data = self.content.split(line, 1)[1]
         data = b"\n(".join(data.split(b"\n(")[1:])
 
-        lines = data.split(b"\n")
         self.type_data = self.header[b"class"]
         self._faces_dict = None  # lazy (see the faces property)
 
@@ -1220,20 +1219,15 @@ class OpenFoamFile(object):
                 data, dtype=dtype, count=npts_total
             ).astype(np.int64, copy=True)
         else:
-            all_pts = []
-            offsets = [0]
-            for i, line in enumerate(lines):
-                if i == 0:
-                    continue
-                elif line == b")":
-                    break
-                else:
-                    parts = line.split(b"(")
-                    pts = [int(s) for s in parts[1].split(b")")[0].split()]
-                    all_pts.extend(pts)
-                    offsets.append(len(all_pts))
-            self._face_pts = np.array(all_pts, dtype=np.int64)
-            self._face_offsets = np.array(offsets, dtype=np.int64)
+            body = data.split(b"\n)", 1)[0]
+            toks = body.replace(b"(", b" ").replace(b")", b" -1 ").split()
+            toks = np.array(toks, dtype=np.int64)
+            ends = np.flatnonzero(toks == -1)
+            starts = np.concatenate(([0], ends + 1))[:-1]
+            keep = np.ones(toks.size, dtype=bool)
+            keep[ends] = keep[starts] = False
+            self._face_pts = toks[keep]
+            self._face_offsets = np.concatenate(([0], np.cumsum(ends - starts - 1)))
 
     def _parse_points(self, precision):
 
