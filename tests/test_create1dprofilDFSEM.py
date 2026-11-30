@@ -26,6 +26,6 @@ class SimpleTestCase(unittest.TestCase):
             "U",
             "k",
             "omega",
-            "turbulenceProperties:R",
+            "R",
             "Y",
         )
