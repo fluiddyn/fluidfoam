@@ -1132,16 +1132,14 @@ class OpenFoamFile(object):
         else:
             if self.type_data == "scalar":
                 self.values = np.array(
-                    [
-                        float(s.replace(b")", b"").replace(b";", b""))
-                        for s in data.strip().split(b"\n")[:nb_pts]
-                    ]
+                    data.translate(None, b");").split(None, nb_pts)[:nb_pts],
+                    dtype=np.float64,
                 )
             elif self.type_data in ("vector", "tensor", "symmtensor"):
-                lines = data.split(b";")[0].split(b"\n(")
-                lines = [line.split(b")")[0] for line in lines]
-                data = b" ".join(lines).strip()
-                self.values = np.array([float(s) for s in data.split()])
+                data = data.split(b";")[0].rpartition(b")")[0]
+                self.values = np.array(
+                    data.translate(None, b"()").split(), dtype=np.float64
+                )
 
         self.values = np.around(self.values, decimals=precision)
         if self.type_data == "vector":
@@ -1263,10 +1261,8 @@ class OpenFoamFile(object):
                 data[:nb_bytes], dtype=dtype, count=nb_numbers
             ).astype(np.float64, copy=True)
         else:
-            lines = data.split(b"\n(")
-            lines = [line.split(b")")[0] for line in lines]
-            data = b" ".join(lines).strip()
-            self.values = np.array([float(s) for s in data.split()])
+            data = data.rpartition(b")")[0].translate(None, b"()")
+            self.values = np.array(data.split(), dtype=np.float64)
 
         self.values = np.around(self.values, decimals=precision)
         self.values_x = self.values[::3]
@@ -1315,7 +1311,7 @@ class OpenFoamFile(object):
             lines = data.split(b"\n(")[1:]
             lines = [line.split(b")")[0] for line in lines]
             data = b" ".join(lines).strip()
-            self.values = np.array([int(s) for s in data.split()])
+            self.values = np.array(data.split(), dtype=np.int64)
         if self.values.min() < 0:
             self.values = self.values[np.where(self.values >= 0)[0]]
             self.nb_faces = self.values.size
@@ -1347,7 +1343,7 @@ class OpenFoamFile(object):
             lines = data.split(b"\n(")[1:]
             lines = [line.split(b")")[0] for line in lines]
             data = b" ".join(lines).strip()
-            self.values = np.array([int(s) for s in data.split()])
+            self.values = np.array(data.split(), dtype=np.int64)
 
     def _determine_order(self, boundary, order, precision):
 
