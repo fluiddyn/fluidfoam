@@ -845,6 +845,8 @@ class OpenFoamFile(object):
         except KeyError:
             self.is_ascii = True
             self.noheader = True
+        if self.is_ascii and b"\r\n" in self.content:
+            self.content = self.content.replace(b"\r\n", b"\n")
         try:
             self.is_SP = b"scalar=32" in self.header[b"arch"]
             self.is_MSB = b"MSB" in self.header[b"arch"]
@@ -1295,7 +1297,7 @@ class OpenFoamFile(object):
                     line.split(b"(")
                     int(line.split(b"(")[0])
                     break
-                except ValueError or TypeError:
+                except (ValueError, TypeError):
                     continue
                 break
             self.nb_faces = int(line.split(b"(")[0])
