@@ -28,8 +28,8 @@ boundary_name = "inlet/"
 axis = "Y"
 
 create1dprofilDFSEM(sol1d, sol3d, boundary_name, "200", axis, 
-                         "U","k","omega","turbulenceProperties:R","Y")
-# if turbulenceProperties:R does not exist type:
+                         "U","k","omega","R","Y")
+# if R (turbulenceProperties:R with recent OpenFOAM) does not exist type:
 # "pimpleFoam -postProcess -func R -time 200"
 # in a terminal
 
