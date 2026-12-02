@@ -22,6 +22,7 @@ jobs:
       - name: Test fluidfoam coverage
         run: make tests_coverage
       - name: Upload coverage to Codecov
+        if: github.event_name == 'push'
         uses: codecov/codecov-action@v5
         with:
           files: ./coverage.xml
