@@ -1,15 +1,15 @@
 name: build and pypi
-on: [push]
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest
     strategy:
-      # You can use PyPy versions in python-version.
-      # For example, pypy-2.7 and pypy-3.8
       matrix:
-        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13"]
-    outputs:
-      version_changed: ${{ steps.check_file_changed.outputs.files_changed }}
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - name: Check out repository code
         uses: actions/checkout@v4
@@ -17,23 +17,12 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v7
       - name: Set up Python
-        run: uv python install
+        run: uv python install ${{ matrix.python-version }}
       - name: Build and install fluidfoam
         run: |
           cd ${{ github.workspace }} && uv sync --extra plot
       - name: Test fluidfoam
         run: make tests
-      - name: Test fluidfoam coverage
-        run: make tests_coverage
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v2
-        with:
-          token: ${{ secrets.codecov }}
-          fail_ci_if_error: false
-          files: ./coverage.xml
-          flags: unittests
-          name: codecov-umbrella
-          verbose: true        
   Publish-Pypi:
     needs: build
     runs-on: ubuntu-latest
@@ -47,6 +36,4 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
           build: --sdist --wheel --outdir dist .
-          # old version : pip: wheel -w dist/ --no-deps .
-          # only upload if a tag is pushed (otherwise just build & check)
           upload: ${{ github.event_name == 'push' && startsWith(github.event.ref, 'refs/tags') }}

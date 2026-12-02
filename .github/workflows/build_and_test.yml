@@ -6,8 +6,6 @@ jobs:
     strategy:
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13"]
-    outputs:
-      version_changed: ${{ steps.check_file_changed.outputs.files_changed }}
     steps:
       - name: Check out repository code
         uses: actions/checkout@v4
@@ -23,6 +21,11 @@ jobs:
         run: make tests
       - name: Test fluidfoam coverage
         run: make tests_coverage
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          files: ./coverage.xml
+          fail_ci_if_error: false
 
   # Replays the decomposed-case test suite with parallel reading enabled
   # (FLUIDFOAM_NTHREADS=-1 = automatic thread count). The results must be
@@ -43,10 +46,9 @@ jobs:
         run: uv python install 3.12
       - name: Build and install fluidfoam
         run: |
-          cd ${{ github.workspace }} && make
+          cd ${{ github.workspace }} && uv sync --extra plot
       - name: Test decomposed cases with parallel reading
         env:
           FLUIDFOAM_NTHREADS: ${{ matrix.nthreads }}
         run: |
           uv run pytest tests/test_readof_decomposed.py -v
-

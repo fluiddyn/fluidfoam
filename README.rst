@@ -13,8 +13,8 @@ fluidfoam
    :target: https://github.com/fluiddyn/fluidfoam/actions
    :alt: CI status
 
-.. image:: https://codecov.io/gh/fluiddyn/fluidfoam/branch/master/graph/badge.svg
-   :target: https://codecov.io/gh/fluiddyn/fluidfoam/branch/master/
+.. image:: https://app.codecov.io/gh/fluiddyn/fluidfoam/branch/master/graph/badge.svg
+   :target: https://app.codecov.io/gh/fluiddyn/fluidfoam
    :alt: Code coverage
 
 .. start-intro
