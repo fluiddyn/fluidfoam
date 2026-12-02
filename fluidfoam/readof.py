@@ -1134,16 +1134,14 @@ class OpenFoamFile(object):
         else:
             if self.type_data == "scalar":
                 self.values = np.array(
-                    [
-                        float(s.replace(b")", b"").replace(b";", b""))
-                        for s in data.strip().split(b"\n")[:nb_pts]
-                    ]
+                    data.translate(None, b");").split(None, nb_pts)[:nb_pts],
+                    dtype=np.float64,
                 )
             elif self.type_data in ("vector", "tensor", "symmtensor"):
-                lines = data.split(b";")[0].split(b"\n(")
-                lines = [line.split(b")")[0] for line in lines]
-                data = b" ".join(lines).strip()
-                self.values = np.array([float(s) for s in data.split()])
+                data = data.split(b";")[0].rpartition(b")")[0]
+                self.values = np.array(
+                    data.translate(None, b"()").split(), dtype=np.float64
+                )
 
         self.values = np.around(self.values, decimals=precision)
         if self.type_data == "vector":
@@ -1205,7 +1203,6 @@ class OpenFoamFile(object):
         data = self.content.split(line, 1)[1]
         data = b"\n(".join(data.split(b"\n(")[1:])
 
-        lines = data.split(b"\n")
         self.type_data = self.header[b"class"]
         self._faces_dict = None  # lazy (see the faces property)
 
@@ -1224,20 +1221,15 @@ class OpenFoamFile(object):
                 data, dtype=dtype, count=npts_total
             ).astype(np.int64, copy=True)
         else:
-            all_pts = []
-            offsets = [0]
-            for i, line in enumerate(lines):
-                if i == 0:
-                    continue
-                elif line == b")":
-                    break
-                else:
-                    parts = line.split(b"(")
-                    pts = [int(s) for s in parts[1].split(b")")[0].split()]
-                    all_pts.extend(pts)
-                    offsets.append(len(all_pts))
-            self._face_pts = np.array(all_pts, dtype=np.int64)
-            self._face_offsets = np.array(offsets, dtype=np.int64)
+            body = data.split(b"\n)", 1)[0]
+            toks = body.replace(b"(", b" ").replace(b")", b" -1 ").split()
+            toks = np.array(toks, dtype=np.int64)
+            ends = np.flatnonzero(toks == -1)
+            starts = np.concatenate(([0], ends + 1))[:-1]
+            keep = np.ones(toks.size, dtype=bool)
+            keep[ends] = keep[starts] = False
+            self._face_pts = toks[keep]
+            self._face_offsets = np.concatenate(([0], np.cumsum(ends - starts - 1)))
 
     def _parse_points(self, precision):
 
@@ -1265,10 +1257,8 @@ class OpenFoamFile(object):
                 data[:nb_bytes], dtype=dtype, count=nb_numbers
             ).astype(np.float64, copy=True)
         else:
-            lines = data.split(b"\n(")
-            lines = [line.split(b")")[0] for line in lines]
-            data = b" ".join(lines).strip()
-            self.values = np.array([float(s) for s in data.split()])
+            data = data.rpartition(b")")[0].translate(None, b"()")
+            self.values = np.array(data.split(), dtype=np.float64)
 
         self.values = np.around(self.values, decimals=precision)
         self.values_x = self.values[::3]
@@ -1317,7 +1307,7 @@ class OpenFoamFile(object):
             lines = data.split(b"\n(")[1:]
             lines = [line.split(b")")[0] for line in lines]
             data = b" ".join(lines).strip()
-            self.values = np.array([int(s) for s in data.split()])
+            self.values = np.array(data.split(), dtype=np.int64)
         if self.values.min() < 0:
             self.values = self.values[np.where(self.values >= 0)[0]]
             self.nb_faces = self.values.size
@@ -1349,7 +1339,7 @@ class OpenFoamFile(object):
             lines = data.split(b"\n(")[1:]
             lines = [line.split(b")")[0] for line in lines]
             data = b" ".join(lines).strip()
-            self.values = np.array([int(s) for s in data.split()])
+            self.values = np.array(data.split(), dtype=np.int64)
 
     def _determine_order(self, boundary, order, precision):
 
