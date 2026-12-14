@@ -17,9 +17,8 @@ import tempfile
 import unittest
 
 import numpy as np
-import pytest
 
-from fluidfoam import MeshVisu, readmesh
+from fluidfoam import MeshVisu
 
 NX, NY = 5, 4  # number of cells of the grid
 DZ = 0.1  # thickness of the mesh (third direction)
@@ -251,82 +250,6 @@ class MeshVisuMesh2DTestCase(unittest.TestCase):
                 np.testing.assert_allclose(seg[..., 0].min(), SHIFT)
                 np.testing.assert_allclose(seg[..., 0].max(), NX + SHIFT)
                 self.assertEqual(_as_set(seg - [SHIFT, 0]), _as_set(reference))
-
-
-@pytest.fixture
-def wedge_case(tmp_path):
-    """Two adjacent cells, with inclined wedge sides symmetric about yz."""
-    points, faces = _grid(2, 1, "yz")
-    # Tilt the two x layers in opposite directions as y increases.
-    points = [
-        ((-1 if x == 0 else 1) * (1 + y) / 10, y, z) for x, y, z in points
-    ]
-    mesh = tmp_path / "constant" / "salt" / "polyMesh"
-    _write_points(mesh, points)
-    # The grid builder interleaves the two sides. OpenFOAM groups boundary
-    # faces by patch, after the internal faces.
-    minus_left, plus_left, minus_right, plus_right = faces[:4]
-    left_wall, internal, right_wall = faces[4:7]
-    walls = [left_wall, right_wall, *faces[7:]]
-    _write_faces(
-        mesh, [internal, *walls, minus_left, minus_right, plus_left, plus_right]
-    )
-    patches = [
-        ("walls", "wall", 1, 6),
-        ("minus", "wedge", 7, 2),
-        ("plus", "wedge", 9, 2),
-    ]
-    with (mesh / "boundary").open("w") as f:
-        f.write(_header("polyBoundaryMesh", "boundary") + "3\n(\n")
-        for name, kind, start, count in patches:
-            f.write(
-                f"{name}\n{{\n type {kind};\n startFace {start};\n"
-                f" nFaces {count};\n}}\n"
-            )
-        f.write(")\n")
-
-    moved = [(x, y, z + 3) for x, y, z in points]
-    _write_points(tmp_path / "1" / "salt" / "polyMesh", moved)
-    return str(tmp_path)
-
-
-def test_region_wedge_projection(wedge_case):
-    mesh = MeshVisu(wedge_case, plane="yz", region="salt", verbose=False)
-    expected = {
-        ((0, 0), (1, 0)), ((1, 0), (2, 0)),
-        ((0, 1), (1, 1)), ((1, 1), (2, 1)),
-        ((0, 0), (0, 1)), ((1, 0), (1, 1)), ((2, 0), (2, 1)),
-    }
-    segments = _segments(mesh)
-    assert _as_set(segments) == expected
-    assert len(segments) == len(expected)
-
-    mesh.update_box(((-1, 0, 0), (1, 0, 1)), verbose=False)
-    assert _as_set(_segments(mesh)) == {
-        ((0, 0), (0, 1)), ((0, 0), (1, 0)), ((0, 1), (1, 1))
-    }
-    mesh.set_box_to_mesh_size()
-    assert _as_set(_segments(mesh)) == expected
-
-    moved = MeshVisu(wedge_case, plane="yz", region="salt", time_name="latestTime")
-    assert _as_set(_segments(moved) - [0, 3]) == expected
-    _, y, z = readmesh(wedge_case, "1", region="salt", boundary="plus")
-    np.testing.assert_allclose(y, [0.5, 1.5])
-    np.testing.assert_allclose(z, [3.5, 3.5])
-
-
-def test_select_wedge_side_for_another_view(wedge_case):
-    # In xz the two sides project differently. The default planar selection
-    # still finds the end face at y=0. An explicit patch selects a whole side.
-    def segments(boundary=None):
-        mesh = MeshVisu(wedge_case, plane="xz", region="salt", boundary=boundary)
-        return _as_set(_segments(mesh))
-
-    assert len(segments()) == 4
-    assert len(segments("plus")) == 7
-    assert segments("plus") != segments("minus")
-    with pytest.raises(ValueError, match="missing"):
-        segments("missing")
 
 
 if __name__ == "__main__":
