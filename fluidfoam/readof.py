@@ -1831,7 +1831,7 @@ def readmesh(
             pointfile = OpenFoamFile(
                 path=path,
                 time_name=time_name,
-                name="polyMesh/points",
+                name=os.path.join(region or "", "polyMesh", "points"),
                 precision=precision,
                 verbose=verbose,
             )
