@@ -1,0 +1,29 @@
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       polyBoundaryMesh;
+    object      boundary;
+}
+
+3
+(
+back
+{
+    type wedge;
+    nFaces 2;
+    startFace 1;
+}
+front
+{
+    type wedge;
+    nFaces 2;
+    startFace 3;
+}
+walls
+{
+    type wall;
+    nFaces 6;
+    startFace 5;
+}
+)

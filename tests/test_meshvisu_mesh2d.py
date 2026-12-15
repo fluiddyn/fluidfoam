@@ -8,6 +8,7 @@ against what is expected from the geometry:
   in the plane of the mesh, all of length 1 (no duplicated segment from the
   opposite plane, no zero-length segment from the edges normal to the plane),
 * the same holds in the 'xy', 'xz' and 'yz' planes,
+* automatic and explicit patch selection on a two-cell wedge in a named region,
 * the box, ``update_box`` and ``time_name`` options.
 """
 
@@ -112,6 +113,41 @@ def _box(plane, lo, hi):
     return ((-1, lo[0], lo[1]), (1, hi[0], hi[1]))
 
 
+def _write_wedge_case(root):
+    """Two cells between x = -y/16 and x = y/16, sharing the face at y=2."""
+    directory = os.path.join(root, "constant", "fluid", "polyMesh")
+    points = [
+        (side * y / 16, y, z)
+        for side in (-1, 1)
+        for z in (0, 0.5)
+        for y in (1, 2, 3)
+    ]
+    _write_points(directory, points)
+    internal = [[1, 4, 10, 7]]
+    back = [[0, 3, 4, 1], [1, 4, 5, 2]]
+    front = [[6, 7, 10, 9], [7, 8, 11, 10]]
+    walls = [
+        [0, 6, 9, 3], [2, 5, 11, 8], [0, 1, 7, 6],
+        [1, 2, 8, 7], [3, 9, 10, 4], [4, 10, 11, 5],
+    ]
+    _write_faces(directory, internal + back + front + walls)
+    with open(os.path.join(directory, "boundary"), "w") as f:
+        f.write(_header("polyBoundaryMesh", "boundary") + "3\n(\n")
+        start = len(internal)
+        patches = [
+            ("back", "wedge", back),
+            ("front", "wedge", front),
+            ("walls", "wall", walls),
+        ]
+        for name, kind, faces in patches:
+            f.write(
+                f"{name}\n{{\n    type {kind};\n    nFaces {len(faces)};\n"
+                f"    startFace {start};\n}}\n"
+            )
+            start += len(faces)
+        f.write(")\n")
+
+
 def _segments(mesh):
     """Segments of the mesh as an array of shape (n, 2, 2)."""
     return np.array(mesh.get_all_edgesInBox(), dtype=float).reshape(-1, 2, 2)
@@ -145,6 +181,9 @@ class MeshVisuMesh2DTestCase(unittest.TestCase):
         faces = [[0, 2, 1], [3, 4, 5], [0, 1, 4, 3], [1, 2, 5, 4], [2, 0, 3, 5]]
         _write_case(prism, points, faces)
         cls.prism = prism
+
+        cls.wedge = os.path.join(cls.tmp, "wedge")
+        _write_wedge_case(cls.wedge)
 
     @classmethod
     def tearDownClass(cls):
@@ -189,6 +228,42 @@ class MeshVisuMesh2DTestCase(unittest.TestCase):
         seg = _segments(mesh)
         length = np.sort(np.linalg.norm(seg[:, 0] - seg[:, 1], axis=1))
         np.testing.assert_allclose(length, [1.0, 1.0, np.sqrt(2.0)])
+
+    def assert_strip(self, mesh, columns):
+        """Check a row of rectangular cells, including every shared edge once."""
+        expected = {((x, 0), (x, 0.5)) for x in columns}
+        for left, right in zip(columns, columns[1:]):
+            for height in (0, 0.5):
+                expected.add(((left, height), (right, height)))
+        segments = _segments(mesh)
+        self.assertEqual(_as_set(segments), expected)
+        self.assertEqual(len(segments), len(expected))
+
+    def test_wedge_in_named_region(self):
+        # Both wedge sides project to the same two rectangles in yz.
+        mesh = MeshVisu(self.wedge, plane="yz", region="fluid", verbose=False)
+        self.assert_strip(mesh, [1, 2, 3])
+
+    def test_wedge_boundary_selection(self):
+        for patch, columns in [
+            ("back", [-3 / 16, -2 / 16, -1 / 16]),
+            ("front", [1 / 16, 2 / 16, 3 / 16]),
+        ]:
+            with self.subTest(patch=patch):
+                mesh = MeshVisu(
+                    self.wedge,
+                    plane="xz",
+                    region="fluid",
+                    boundary=patch,
+                    verbose=False,
+                )
+                self.assert_strip(mesh, columns)
+
+    def test_wedge_planar_fallback(self):
+        # The two xz projections differ. Only the wall at y=1 passes the
+        # planar check through the first mesh point.
+        mesh = MeshVisu(self.wedge, plane="xz", region="fluid", verbose=False)
+        self.assert_strip(mesh, [-1 / 16, 1 / 16])
 
     def test_box_keeps_the_segments_with_a_point_inside(self):
         lo, hi = (0, 0), (2, 2)

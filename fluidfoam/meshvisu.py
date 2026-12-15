@@ -31,38 +31,40 @@ class MeshVisu(object):
 
     For planar meshes, select faces in the coordinate plane through the
     first mesh point. If two wedge patches have identical projected edges,
-    use the first wedge patch instead. The box applies to the selected
-    faces in 3D, before projection.
+    use the first wedge patch. When the two sides project differently,
+    the planar face check applies unless ``boundary`` names a patch.
+    The box applies to the selected faces in 3D, before projection.
 
-    Args:
-        path: str\n
+    Parameters
+    ----------
+    path : str
+        OpenFOAM case directory.
+    box : tuple, optional
+        Lower and upper (x, y, z) bounds. Defaults to the whole mesh.
+    plane : {"xy", "xz", "yz"}, optional
+        Coordinate plane for projection. Defaults to "xy".
+    time_name : str, optional
+        Time directory for moving mesh points. Accepts "latestTime".
+    verbose : bool, optional
+        Report mesh loading and box dimensions. Defaults to True.
+    region : str, optional
+        Read the named region's mesh under ``constant/<region>/polyMesh/``.
+    boundary : str, optional
+        Project only the faces of this named boundary patch.
 
-        box:  tuple of box's dimension: ((xmin, ymin, zmin), (xmax, ymax, zmax))\n
-               (if None, includes the whole mesh)\n
+    Examples
+    --------
+    Plot the whole mesh from a planar case::
 
-        plane: str  coordinate plane onto which edges are projected, either:\n
-               'xy': the xy-plane of outgoing normal z (default value)\n
-               'xz': the xz-plane of outgoing normal -y\n
-               'yz': the yz-plane of outgoing normal x \n
-        time_name: str ('latestTime' is supported)\n
-        region: optional OpenFOAM mesh region.
-        boundary: optional patch name. Project only this patch, e.g. to
-            choose a wedge side when the two projections differ.
-        verbose : True or False (default: True)\n
-
-    A way you might use me is:
-        MyMesh = fluidfoam.MeshVisu(path = 'path_of_OpenFoam_case')
-
-    Then a minimal example to generate and save vectorial mesh figure could be:
-        import matplotlib.pyplot as plt\n
-        from  matplotlib.collections import LineCollection\n
+        import matplotlib.pyplot as plt
+        from matplotlib.collections import LineCollection
+        from fluidfoam import MeshVisu
+        mesh = MeshVisu("path/to/case")
         fig, ax = plt.subplots()
-
-        ln_coll = LineCollection(MyMesh.get_all_edgesInBox())
-
-        ax.add_collection(ln_coll, autolim=True)\n
-        plt.savefig('./myMesh.svg', dpi=fig.dpi, transparent = True, bbox_inches = 'tight')
-
+        ax.add_collection(LineCollection(mesh.get_all_edgesInBox()))
+        ax.autoscale()
+        ax.set_aspect("equal")
+        fig.savefig("mesh.svg")
     """
 
     def __init__(
