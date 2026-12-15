@@ -51,8 +51,11 @@ for i in range(n2d):
 	#Append the list to the profileList
 	profileList.append(profileSorted)
 
-# Convert profileList to numpy.array
-pointer = np.array(profileList)
+# Convert profileList to a 2D numpy array padded with -1
+# (np.array on a ragged sequence raises ValueError with numpy >= 1.24)
+pointer = np.full((n2d, nz), -1, dtype=np.int64)
+for i, profile in enumerate(profileList):
+    pointer[i, : len(profile)] = profile
 
 ###############################################################################
 # Extract bed surface from alpha.a profiles: min{ Zb | alpha.a <= 0.57 }
@@ -63,8 +66,10 @@ a    = readfield(sol, timeStep, 'alpha.a')
 
 zbed = np.zeros(n2d)
 for i in range(n2d):
-	bed_surface=np.where(a[pointer[i,:]] <= 0.57)[0]
-	zbed[i] = np.min(Zb[pointer[i,bed_surface]])
+    profile = pointer[i]
+    profile = profile[profile >= 0]
+    bed_surface = np.where(a[profile] <= 0.57)[0]
+    zbed[i] = np.min(Zb[profile[bed_surface]])
 
 ###############################################################################
 # Now plot the zbed elevation
