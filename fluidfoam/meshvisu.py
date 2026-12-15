@@ -27,35 +27,44 @@ import numpy as np
 
 class MeshVisu(object):
     """
-    Read OpenFoam mesh of 2D planar simulation and
-    list all the edges contained in a box.
+    List the projected edges of a planar or wedge OpenFOAM mesh.
 
-    Args:
-        path: str\n
+    For planar meshes, select faces in the coordinate plane through the
+    first mesh point. If two wedge patches have identical projected edges,
+    use the first wedge patch. When the two sides project differently,
+    the planar face check applies unless ``boundary`` names a patch.
+    The box applies to the selected faces in 3D, before projection.
 
-        box:  tuple of box's dimension: ((xmin, ymin, zmin), (xmax, ymax, zmax))\n
-               (if None, includes the whole mesh)\n
+    Parameters
+    ----------
+    path : str
+        OpenFOAM case directory.
+    box : tuple, optional
+        Lower and upper (x, y, z) bounds. Defaults to the whole mesh.
+    plane : {"xy", "xz", "yz"}, optional
+        Coordinate plane for projection. Defaults to "xy".
+    time_name : str, optional
+        Time directory for moving mesh points. Accepts "latestTime".
+    verbose : bool, optional
+        Report mesh loading and box dimensions. Defaults to True.
+    region : str, optional
+        Read the named region's mesh under ``constant/<region>/polyMesh/``.
+    boundary : str, optional
+        Project only the faces of this named boundary patch.
 
-        plane: str  plane in which the mesh is contained, either:\n
-               'xy': the xy-plane of outgoing normal z (default value)\n
-               'xz': the xz-plane of outgoing normal -y\n
-               'yz': the yz-plane of outgoing normal x \n
-        time_name: str ('latestTime' is supported)\n
-        verbose : True or False (default: True)\n
+    Examples
+    --------
+    Plot the whole mesh from a planar case::
 
-    A way you might use me is:
-        MyMesh = fluidfoam.MeshVisu(path = 'path_of_OpenFoam_case')
-
-    Then a minimal example to generate and save vectorial mesh figure could be:
-        import matplotlib.pyplot as plt\n
-        from  matplotlib.collections import LineCollection\n
+        import matplotlib.pyplot as plt
+        from matplotlib.collections import LineCollection
+        from fluidfoam import MeshVisu
+        mesh = MeshVisu("path/to/case")
         fig, ax = plt.subplots()
-
-        ln_coll = LineCollection(MyMesh.get_all_edgesInBox())
-
-        ax.add_collection(ln_coll, autolim=True)\n
-        plt.savefig('./myMesh.svg', dpi=fig.dpi, transparent = True, bbox_inches = 'tight')
-
+        ax.add_collection(LineCollection(mesh.get_all_edgesInBox()))
+        ax.autoscale()
+        ax.set_aspect("equal")
+        fig.savefig("mesh.svg")
     """
 
     def __init__(
@@ -65,34 +74,21 @@ class MeshVisu(object):
         plane: str = "xy",
         time_name: str | None = None,
         verbose: bool = True,
+        *,
+        region: str | None = None,
+        boundary: str | None = None,
     ) -> None:
-        """by_default we expect the 2D mesh to be in xy-plane:"""
-        # Step 1: read point and face files:
-        # read faces in path/constant/polyMesh/
-        self.__facefile = OpenFoamFile(
-            path=os.path.join(path, "constant/polyMesh"),
-            name="faces",
+        mesh_dir = os.path.join(region or "", "polyMesh")
+        constant_mesh = os.path.join(path, "constant", mesh_dir)
+        self.__facefile = OpenFoamFile(constant_mesh, name="faces", verbose=verbose)
+        self.__pointfile = OpenFoamFile(
+            path=path,
+            time_name=time_name if time_name is not None else "constant",
+            name=os.path.join(mesh_dir, "points"),
             verbose=verbose,
         )
 
-        # if a time_name is given, read points in path/[time_name]/polyMesh/points
-        if time_name != None:
-            self.__pointfile = OpenFoamFile(
-                path=path,
-                time_name=time_name,
-                name="polyMesh/points",
-                verbose=verbose,
-            )
-        # else, just read the constant/polyMesh/points file
-        else:
-            self.__pointfile = OpenFoamFile(
-                path=os.path.join(path, "constant/polyMesh"),
-                name="points",
-                verbose=verbose,
-            )
-
-        # Step 2: Define box. Only edges inside the box will be plot.
-        if box != None:
+        if box is not None:
             # box = ((xmin, ymin, zmin), (xmax, ymax, zmax))
             if len(box[0]) != 3 or len(box[1]) != 3:
                 raise ValueError(
@@ -103,8 +99,9 @@ class MeshVisu(object):
             # if no box is given, the default size is the whole mesh
             self._set_box_to_mesh_size(verbose=verbose)
 
-        # Step 3: list edges in box
         self.__plane = plane
+        self._set_plane_coord(plane)
+        self.__patch_faces = self._select_patch(constant_mesh, boundary, verbose)
         self._set_edges_in_box(verbose=verbose)
 
     def update_box(self, box: tuple, verbose: bool = True) -> None:
@@ -176,35 +173,64 @@ class MeshVisu(object):
                 \n (maxx, maxy, maxz) = {self.__box[1]}"
             )
 
+    def _select_patch(self, mesh_dir, boundary, verbose):
+        """Return face indices for a patch, or None to use the planar check."""
+        try:
+            patches = OpenFoamFile(
+                mesh_dir, name="boundary", verbose=verbose
+            ).boundaryface
+        except FileNotFoundError:
+            if boundary is not None:
+                raise
+            # Minimal planar cases can contain just points and faces.
+            return None
+
+        def face_range(patch):
+            start = int(patch[b"startFace"])
+            return range(start, start + int(patch[b"nFaces"]))
+
+        if boundary is not None:
+            patch = patches.get(boundary.encode())
+            if patch is None:
+                raise ValueError(f"Unknown boundary patch: {boundary!r}")
+            return face_range(patch)
+
+        sides = [
+            face_range(patch)
+            for patch in patches.values()
+            if patch.get(b"type") == b"wedge"
+        ]
+        if len(sides) == 2:
+            first, second = sides
+            projected = self._projected_edges(first)
+            if projected and projected == self._projected_edges(second):
+                return first
+        return None
+
+    def _face_edges(self, faces, point_in_plane=None):
+        """Yield successive vertex pairs, including the closing edge."""
+        for i in faces:
+            vertices = self._get_face(i)["id_pts"]
+            if point_in_plane is not None and not all(point_in_plane[vertices]):
+                continue
+            for index, vertex in enumerate(vertices):
+                yield vertices[index - 1], vertex
+
+    def _projected_edges(self, faces):
+        """Compare wedge sides independently of vertex IDs and face winding."""
+        x, y = self._projection_coordinates(self.__plane)
+        edges = set()
+        for i, j in self._face_edges(faces):
+            a, b = (x[i], y[i]), (x[j], y[j])
+            if a != b:
+                edges.add((a, b) if a < b else (b, a))
+        return edges
+
     def _set_edges_in_box(self, verbose=False):
-        """
-        create edgesInBox, a list of edges.
-        Each edge is in the form ((x0, y0), (x1, y1)) (if mesh contain in 'xy' plane)
-
-        Optimized version with pre-computed masks for better performance.
-        """
-        nfaces = self.__facefile.nfaces
+        """Collect unique edges with at least one endpoint inside the 3D box."""
         plane = self.__plane
-
-        # It is assumed that the mesh is 2D-planar.
-        # So there is just 1 cell in the third direction,
-        # therefore only 2 possible values for the points coordinates
-        # in this 3rd dimension.
-        # example: if plane == 'xy', the  3rd dimension is z.
-        #          the points have 2 possible coordinates according to z,
-        #          let us call them z0 and z1.
-        #          To avoid unnecessary duplication when displaying,
-        #          we only list the segments belonging to z0.
-
-        self._set_plane_coord(plane=plane)
-        plane_coord = self._get_plane_coord()
-        tmp_id_edges = set()  # set that will contain tuples of int which are
-        # index of points in __pointfile.values arrays
-
-        # Read box:
         box = self.get_box()
 
-        # Optimization 1: Pre-compute point_in_box mask for all points
         x = self.__pointfile.values_x
         y = self.__pointfile.values_y
         z = self.__pointfile.values_z
@@ -218,67 +244,33 @@ class MeshVisu(object):
             & (z <= box_max[2])
         )
 
-        # Optimization 1: Pre-compute point_in_plane mask for all points
+        faces = self.__patch_faces
+        point_in_plane = None
+        if faces is None:
+            faces = range(self.__facefile.nfaces)
+            normal_coordinate = {"xy": z, "xz": y, "yz": x}[plane]
+            point_in_plane = normal_coordinate == self._get_plane_coord()
+
+        edges = set()
+        for i, j in self._face_edges(faces, point_in_plane):
+            if point_in_box[i] or point_in_box[j]:
+                edges.add((i, j) if i < j else (j, i))
+        self._build_edges(edges, plane)
+
+    def _projection_coordinates(self, plane):
         if plane == "xy":
-            point_in_plane = z == plane_coord
+            return (self.__pointfile.values_x, self.__pointfile.values_y)
         elif plane == "xz":
-            point_in_plane = y == plane_coord
+            return (self.__pointfile.values_x, self.__pointfile.values_z)
         elif plane == "yz":
-            point_in_plane = x == plane_coord
-
-        for i in range(nfaces):
-            face = self._get_face(i)
-            # First, we check if the face belong to the plane:
-            # Optimization: use pre-computed point_in_plane mask
-            face_in_plane = all(point_in_plane[j] for j in face["id_pts"])
-            if not face_in_plane:
-                continue
-
-            # A face is defined by a list of point indices.
-            # Two successive points in such a list are connected by an edge,
-            # as well as the last and the first point:
-            # Optimization 2: use circular indexing instead of np.concatenate
-            id_pts = face["id_pts"]
-            npts = len(id_pts)
-            for idx in range(npts):
-                j = id_pts[idx]
-                k = id_pts[(idx + 1) % npts]  # Circular indexing
-
-                # Optimization 1: use pre-computed point_in_box mask
-                if point_in_box[j] or point_in_box[k]:
-                    # we add tuple of index in ascending order
-                    if j < k:
-                        tmp_id_edges.add((j, k))
-                    else:
-                        tmp_id_edges.add((k, j))
-
-        # we transform set into list to make __edgesInBox a subscriptable object
-        tmp_id_edges = list(tmp_id_edges)
-
-        # Optimization 3: Factored edge building
-        self._build_edges(tmp_id_edges, plane)
-
-    def _build_edges(self, id_edges, plane):
-        """
-        Build edges from point indices according to plane.
-
-        Args:
-            id_edges: List of tuples (i, j) representing point indices
-            plane: str ('xy', 'xz', or 'yz')
-        """
-        # Select coordinates based on plane
-        if plane == "xy":
-            coords = (self.__pointfile.values_x, self.__pointfile.values_y)
-        elif plane == "xz":
-            coords = (self.__pointfile.values_x, self.__pointfile.values_z)
-        elif plane == "yz":
-            coords = (self.__pointfile.values_y, self.__pointfile.values_z)
+            return (self.__pointfile.values_y, self.__pointfile.values_z)
         else:
             raise ValueError(
                 f"Unknown plane: {plane}. Must be 'xy', 'xz', or 'yz'."
             )
 
-        # Build all edges in a single list comprehension
+    def _build_edges(self, id_edges, plane):
+        coords = self._projection_coordinates(plane)
         self.__edgesInBox = [
             ((coords[0][i], coords[1][i]), (coords[0][j], coords[1][j]))
             for i, j in id_edges
