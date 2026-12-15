@@ -69,6 +69,9 @@ for i in range(n2d):
     profile = pointer[i]
     profile = profile[profile >= 0]
     bed_surface = np.where(a[profile] <= 0.57)[0]
+    if bed_surface.size == 0:
+        # no water in this column: fall back to the whole profile
+        bed_surface = np.arange(profile.size)
     zbed[i] = np.min(Zb[profile[bed_surface]])
 
 ###############################################################################
