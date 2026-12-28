@@ -398,7 +398,7 @@ def create1dprofilDFSEM(
             )
         elif np.logical_and(axis == "Y", axisW == "Z"):
             # 0:XX , 1:XY , 2:XZ , 3:YY , 4:YZ , 5:ZZ
-            # 0:XX , 1:XY , 2:XZ , 3:YX , 4:YY , 5:YZ , 6:ZX , 7:ZY , 8:ZZ
+            # Y and Z are exchanged: XY <-> XZ and YY <-> ZZ
             f.write(
                 "("
                 + str(R[0, cell])
@@ -407,11 +407,11 @@ def create1dprofilDFSEM(
                 + " "
                 + str(R[1, cell])
                 + " "
-                + str(R[3, cell])
+                + str(R[5, cell])
                 + " "
                 + str(R[4, cell])
                 + " "
-                + str(R[5, cell])
+                + str(R[3, cell])
                 + ")\n"
             )
     f.write(")\n")
