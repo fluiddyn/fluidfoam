@@ -276,23 +276,35 @@ def create1dprofilDFSEM(
         pathw: str\n
         boundaryname: str\n
         timename: str\n
-        axis: str\n
+        axis: str, wall-normal direction of the 1D case ("X", "Y" or "Z")\n
         Uname : str\n
         kname : str \n
         omeganame : str \n
         Rname : str \n
-        axisW : str\n
+        axisW : str, wall-normal direction of the case where the profiles are
+            written. Either the same as axis (components written unchanged) or
+            "Z" with axis="Y" (Y and Z exchanged in points, U and R)\n
 
     Returns:
-        status: 'create 1D profiles for DFSEM: done' if ok
+        status: 'create 1D profiles DFSEM: done' if ok
+
+    Raises:
+        ValueError: if the combination of axis and axisW is not implemented
 
     A way you might use me is:\n
-        status = fluidfoam.create1dprofil("path_of_case", "pathw", time, 'Y',
-                                           Uname,kname,omeganame,Rname)
+        status = fluidfoam.create1dprofilDFSEM("path_of_case", "pathw",
+                                                "inlet", time, "Y", "U", "k",
+                                                "omega", "R", "Z")
 
     Please note that the boundaryname directory must be existing in the pathw
     directory
     """
+
+    if axisW != axis and (axis, axisW) != ("Y", "Z"):
+        raise ValueError(
+            f"axis={axis!r} with axisW={axisW!r} is not implemented: "
+            "axisW must be equal to axis, or 'Z' with axis='Y'"
+        )
 
     X, Y, Z = readmesh(pathr)
     size1d = Y.shape[0]
@@ -312,7 +324,7 @@ def create1dprofilDFSEM(
                 + str(Z[cell])
                 + ")\n"
             )
-        elif np.logical_and(axis == "Y", axisW == "Z"):
+        else:  # axis == "Y" and axisW == "Z"
             f.write(
                 "("
                 + str(X[cell])
@@ -357,7 +369,7 @@ def create1dprofilDFSEM(
                 + str(U[2, cell])
                 + ")\n"
             )
-        elif np.logical_and(axis == "Y", axisW == "Z"):
+        else:  # axis == "Y" and axisW == "Z"
             f.write(
                 "("
                 + str(U[0, cell])
@@ -367,9 +379,6 @@ def create1dprofilDFSEM(
                 + str(U[1, cell])
                 + ")\n"
             )
-        else:
-            print("please implement this option")
-            break
     f.write(")\n")
     f.close()
 
@@ -396,7 +405,7 @@ def create1dprofilDFSEM(
                 + str(R[5, cell])
                 + ")\n"
             )
-        elif np.logical_and(axis == "Y", axisW == "Z"):
+        else:  # axis == "Y" and axisW == "Z"
             # 0:XX , 1:XY , 2:XZ , 3:YY , 4:YZ , 5:ZZ
             # Y and Z are exchanged: XY <-> XZ and YY <-> ZZ
             f.write(
