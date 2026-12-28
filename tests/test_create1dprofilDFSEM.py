@@ -1,5 +1,12 @@
 import unittest
-from fluidfoam import create1dprofilDFSEM
+import numpy as np
+import pytest
+from fluidfoam import (
+    create1dprofilDFSEM,
+    read1dprofilDFSEM,
+    readfield,
+    readmesh,
+)
 import os
 
 sol = "output_samples/DFSEM/"
@@ -66,3 +73,58 @@ def test_swapped_axes_exchange_tensor_components(tmp_path, monkeypatch):
     np.testing.assert_allclose(
         read_rows("U"), velocity[[0, 2, 1]].T, rtol=1e-12
     )
+
+
+@pytest.mark.parametrize(
+    "axisW, order_R",
+    [("Y", [0, 1, 2, 3, 4, 5]), ("Z", [0, 2, 1, 5, 4, 3])],
+)
+def test_write_then_read(tmp_path, axisW, order_R):
+    """read1dprofilDFSEM gives back what create1dprofilDFSEM wrote."""
+    (tmp_path / "constant" / "boundaryData" / "inlet" / "0").mkdir(
+        parents=True
+    )
+    status = create1dprofilDFSEM(
+        sol1d, str(tmp_path), "inlet", "200", "Y", "U", "k", "omega", "R", axisW
+    )
+    assert status == "create 1D profiles DFSEM: done"
+
+    coord, U, L, R, size1d = read1dprofilDFSEM(
+        str(tmp_path), "inlet", "0", axisW
+    )
+
+    _, Y, _ = readmesh(sol1d)
+    k = readfield(sol1d, "200", "k")
+    omega = readfield(sol1d, "200", "omega")
+    assert size1d == Y.size
+    np.testing.assert_allclose(coord, Y, rtol=1e-12)
+    np.testing.assert_allclose(U, readfield(sol1d, "200", "U")[0], rtol=1e-12)
+    np.testing.assert_allclose(
+        L, np.minimum(np.sqrt(k) / omega, 0.41 * (Y.max() - Y)), rtol=1e-12
+    )
+    np.testing.assert_allclose(
+        R, readfield(sol1d, "200", "R")[order_R].T, rtol=1e-12
+    )
+
+
+@pytest.mark.parametrize(
+    "axis, axisW", [("Z", "Y"), ("X", "Y"), ("Y", "X")]
+)
+def test_unsupported_axes(tmp_path, axis, axisW):
+    """Unsupported axes raise before any file is written."""
+    boundary = tmp_path / "constant" / "boundaryData" / "inlet"
+    (boundary / "0").mkdir(parents=True)
+    with pytest.raises(ValueError, match="not implemented"):
+        create1dprofilDFSEM(
+            sol1d,
+            str(tmp_path),
+            "inlet",
+            "200",
+            axis,
+            "U",
+            "k",
+            "omega",
+            "R",
+            axisW,
+        )
+    assert [p for p in boundary.rglob("*") if p.is_file()] == []
